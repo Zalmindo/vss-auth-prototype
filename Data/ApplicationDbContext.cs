@@ -12,6 +12,7 @@ namespace VSSAuthPrototype.Data
 
         public DbSet<User> Users { get; set; }
         public DbSet<VssStream> Streams { get; set; }
+        public DbSet<ActiveSession> ActiveSessions { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -32,6 +33,15 @@ namespace VSSAuthPrototype.Data
                 entity.ToTable("streams");
                 entity.HasKey(e => e.Id);
                 entity.HasIndex(e => e.Slug).IsUnique();
+            });
+
+            // One active Clerk session per user (single-device sign-in)
+            modelBuilder.Entity<ActiveSession>(entity =>
+            {
+                entity.ToTable("active_sessions");
+                entity.HasKey(e => e.ClerkUserId);
+                entity.Property(e => e.ClerkUserId).HasMaxLength(255);
+                entity.Property(e => e.SessionId).HasMaxLength(255).IsRequired();
             });
         }
     }

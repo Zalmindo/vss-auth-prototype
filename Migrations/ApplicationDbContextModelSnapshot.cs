@@ -22,6 +22,25 @@ namespace VSSAuthPrototype.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("VSSAuthPrototype.Models.ActiveSession", b =>
+                {
+                    b.Property<string>("ClerkUserId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("SessionId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("ClerkUserId");
+
+                    b.ToTable("active_sessions", (string)null);
+                });
+
             modelBuilder.Entity("VSSAuthPrototype.Models.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -119,17 +138,38 @@ namespace VSSAuthPrototype.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Access")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
                     b.Property<DateTime?>("ActualEnd")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("ActualStart")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("AwayTeamLogo")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("AwayTeamName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("AwayTeamShort")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("DacastIframeSrc")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<string>("DacastStreamId")
                         .HasMaxLength(500)
@@ -139,11 +179,34 @@ namespace VSSAuthPrototype.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<string>("HomeTeamLogo")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("HomeTeamName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("HomeTeamShort")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsLive")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("League")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<decimal?>("PriceUSD")
+                        .HasColumnType("decimal(10,2)");
 
                     b.Property<string>("RequiredSubscription")
                         .IsRequired()
@@ -161,6 +224,10 @@ namespace VSSAuthPrototype.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ThumbnailUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<string>("Title")
                         .IsRequired()

@@ -4,6 +4,7 @@ using VSSAuthPrototype.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 
@@ -42,7 +43,31 @@ builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IClerkService, ClerkService>();
 builder.Services.AddScoped<IStorageService, StorageService>();
+builder.Services.AddScoped<ISingleSessionService, SingleSessionService>();
 builder.Services.AddHttpClient();
+
+// Clerk Backend API (used to check/revoke sessions for single-device sign-in)
+builder.Services.AddHttpClient(SingleSessionService.ClerkBackendClient, client =>
+{
+    client.BaseAddress = new Uri("https://api.clerk.com/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+    var clerkApiKey = builder.Configuration["Clerk:ApiKey"];
+    if (!string.IsNullOrEmpty(clerkApiKey))
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", clerkApiKey);
+});
+
+// The public session-status endpoint calls Clerk, so cap it to protect the Clerk API quota.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddFixedWindowLimiter(VSSAuthPrototype.Controllers.SessionController.StatusRateLimitPolicy, limiter =>
+    {
+        limiter.PermitLimit = 60;
+        limiter.Window = TimeSpan.FromMinutes(1);
+        limiter.QueueLimit = 0;
+    });
+});
 
 // ───── Authentication (Dual: Clerk JWKS + Local JWT) ─────
 builder.Services
@@ -124,7 +149,9 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseCors("AllowFrontend");
 app.UseAuthentication();
+app.UseMiddleware<VSSAuthPrototype.Middleware.SingleSessionMiddleware>(); // one signed-in device per account
 app.UseAuthorization();
+app.UseRateLimiter();
 app.MapControllers();
 
 app.Run();
