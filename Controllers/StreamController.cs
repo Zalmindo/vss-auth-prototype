@@ -11,36 +11,32 @@ namespace VSSAuthPrototype.Controllers
     [Route("api/[controller]")]
     public class StreamController : ControllerBase
     {
-        private readonly IAuthService _authService;
         private readonly IStreamRepository _streamRepo;
         private readonly IStorageService _storageService;
+        private readonly IBillingService _billing;
 
         public StreamController(
-            IAuthService authService,
             IStreamRepository streamRepo,
-            IStorageService storageService)
+            IStorageService storageService,
+            IBillingService billing)
         {
-            _authService = authService;
             _streamRepo = streamRepo;
             _storageService = storageService;
+            _billing = billing;
         }
 
         [HttpGet("my-streams")]
         [RequireAuth]
         public async Task<IActionResult> GetMyStreams()
         {
-            var userSubscription = User.Claims.FirstOrDefault(c => c.Type == "subscriptionPlan")?.Value ?? "basic";
-            var role = User.Claims.FirstOrDefault(c => c.Type == "role")?.Value ?? "viewer";
-            var permissions = _authService.GetPermissionsBySubscription(userSubscription, role);
-
+            var access = await _billing.LoadAccessAsync(User);
             var streams = await _streamRepo.GetAllAsync();
-
-            var streamList = streams.Select(s => MapToStreamDto(s, permissions, role)).ToList();
+            var streamList = streams.Select(s => MapToStreamDto(s, _billing.CanWatch(access, s))).ToList();
 
             return Ok(new StreamListResponse
             {
                 Streams = streamList,
-                UserSubscription = userSubscription
+                UserSubscription = access.HasActiveSubscription ? "premium" : "basic"
             });
         }
 
@@ -53,27 +49,25 @@ namespace VSSAuthPrototype.Controllers
             if (stream == null)
                 return NotFound(new { error = "Stream not found" });
 
-            var userSubscription = User.Claims.FirstOrDefault(c => c.Type == "subscriptionPlan")?.Value ?? "basic";
-            var role = User.Claims.FirstOrDefault(c => c.Type == "role")?.Value ?? "viewer";
-            var permissions = _authService.GetPermissionsBySubscription(userSubscription, role);
-
-            bool hasAccess = CanAccessStream(permissions, stream.RequiredSubscription, role);
-
-            var dto = MapToStreamDto(stream, permissions, role);
+            var access = await _billing.LoadAccessAsync(User);
+            bool hasAccess = _billing.CanWatch(access, stream);
+            var dto = MapToStreamDto(stream, hasAccess);
 
             if (!hasAccess)
             {
                 dto.DacastIframeSrc = null;
                 dto.DacastChannelId = null;
+                var kind = BillingService.AccessKind(stream);
+                var price = stream.PriceUSD ?? 5.99m;
 
                 return StatusCode(402, new
                 {
                     error = "Payment Required",
-                    message = stream.Access == "ppv"
-                        ? $"This game is pay-per-view · ${stream.PriceUSD?.ToString("F2") ?? "–"}"
-                        : $"This content requires a {stream.RequiredSubscription} subscription",
+                    message = kind == "ppv"
+                        ? $"This game is pay-per-view · ${price:F2}"
+                        : "This content requires a subscription",
                     stream = dto,
-                    upgradeUrl = "/test"
+                    upgradeUrl = kind == "ppv" ? $"/live/{stream.Slug}" : "/billing"
                 });
             }
 
@@ -99,26 +93,23 @@ namespace VSSAuthPrototype.Controllers
             if (stream == null)
                 return NotFound(new { error = "Stream not found" });
 
-            var userSubscription = User.Claims.FirstOrDefault(c => c.Type == "subscriptionPlan")?.Value ?? "basic";
-            var role = User.Claims.FirstOrDefault(c => c.Type == "role")?.Value ?? "viewer";
-            var permissions = _authService.GetPermissionsBySubscription(userSubscription, role);
-
-            bool hasAccess = CanAccessStream(permissions, stream.RequiredSubscription, role);
+            var access = await _billing.LoadAccessAsync(User);
+            bool hasAccess = _billing.CanWatch(access, stream);
 
             return Ok(new
             {
                 hasAccess,
                 streamTitle = stream.Title,
                 requiredSubscription = stream.RequiredSubscription,
-                userSubscription,
-                isAdmin = role == "admin"
+                access = BillingService.AccessKind(stream),
+                userSubscription = access.HasActiveSubscription ? "premium" : "basic",
+                isAdmin = access.IsAdmin
             });
         }
 
-        private StreamDto MapToStreamDto(VssStream s, List<string> permissions, string role)
+        private StreamDto MapToStreamDto(VssStream s, bool hasAccess)
         {
             var status = ComputeStatus(s);
-            bool hasAccess = CanAccessStream(permissions, s.RequiredSubscription, role);
 
             return new StreamDto
             {
@@ -148,20 +139,6 @@ namespace VSSAuthPrototype.Controllers
             if (now < start) return "upcoming";
             if ((now - start).TotalHours > 4) return "past";
             return "live";
-        }
-
-        private bool CanAccessStream(List<string> permissions, string requiredSubscription, string role)
-        {
-            if (role.Equals("admin", StringComparison.OrdinalIgnoreCase)) return true;
-            if (permissions.Contains("stream:view:all")) return true;
-
-            return requiredSubscription.ToLower() switch
-            {
-                "basic" => permissions.Contains("stream:view:free"),
-                "express" => permissions.Contains("stream:view:specific") || permissions.Contains("stream:view:all"),
-                "premium" => permissions.Contains("stream:view:premium") || permissions.Contains("stream:view:all"),
-                _ => false
-            };
         }
     }
 }

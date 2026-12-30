@@ -40,6 +40,7 @@ builder.Services.AddScoped<IUserRepository, UserRepository>();
 
 // ───── Application Services ─────
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IBillingService, BillingService>();
 builder.Services.AddScoped<IClerkService, ClerkService>();
 builder.Services.AddScoped<IStorageService, StorageService>();
 builder.Services.AddHttpClient();
@@ -113,6 +114,20 @@ builder.Services
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("BillingSchema");
+    try
+    {
+        await BillingSchema.EnsureAsync(db);
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "Billing tables could not be created. Check the database connection.");
+    }
+}
 
 // ───── Pipeline ─────
 if (app.Environment.IsDevelopment())

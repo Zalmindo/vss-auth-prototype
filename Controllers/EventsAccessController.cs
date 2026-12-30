@@ -12,11 +12,13 @@ namespace VSSAuthPrototype.Controllers
     {
         private readonly IStreamRepository _streamRepo;
         private readonly IStorageService _storageService;
+        private readonly IBillingService _billing;
 
-        public EventsAccessController(IStreamRepository streamRepo, IStorageService storageService)
+        public EventsAccessController(IStreamRepository streamRepo, IStorageService storageService, IBillingService billing)
         {
             _streamRepo = streamRepo;
             _storageService = storageService;
+            _billing = billing;
         }
 
         [RequireAuth]
@@ -27,22 +29,8 @@ namespace VSSAuthPrototype.Controllers
             if (stream == null)
                 return NotFound(new { error = "Event not found" });
 
-            var user = HttpContext.User;
-            var role = user.Claims.FirstOrDefault(c => c.Type == "role")?.Value ?? "viewer";
-            var permValues = user.Claims.Where(c => c.Type == "permissions").Select(c => c.Value).ToList();
-            var perms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var val in permValues)
-                foreach (var p in val.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                    perms.Add(p);
-
-            var isAdmin = string.Equals(role, "admin", StringComparison.OrdinalIgnoreCase);
-
-            var allowed =
-                isAdmin ||
-                perms.Contains("stream:view:all") ||
-                (stream.RequiredSubscription.ToLower() == "basic" && perms.Contains("stream:view:free")) ||
-                (stream.RequiredSubscription.ToLower() == "express" && perms.Contains("stream:view:specific")) ||
-                (stream.RequiredSubscription.ToLower() == "premium" && perms.Contains("stream:view:premium"));
+            var access = await _billing.LoadAccessAsync(User);
+            var allowed = _billing.CanWatch(access, stream);
 
             var status = stream.IsLive ? "live"
                 : (stream.ScheduledStart.HasValue && stream.ScheduledStart > DateTime.UtcNow ? "upcoming" : "past");
@@ -71,9 +59,11 @@ namespace VSSAuthPrototype.Controllers
                 return StatusCode(402, new
                 {
                     error = "Payment Required",
-                    message = "This content requires an active subscription.",
+                    message = BillingService.AccessKind(stream) == "ppv"
+                        ? $"This game is pay-per-view · ${(stream.PriceUSD ?? 5.99m):F2}"
+                        : "This content requires an active subscription.",
                     stream = dto,
-                    upgradeUrl = "/test"
+                    upgradeUrl = "/billing"
                 });
             }
 

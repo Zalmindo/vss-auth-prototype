@@ -41,6 +41,18 @@ namespace VSSAuthPrototype.Controllers
             var userIdClaim = User.Claims.FirstOrDefault(c => c.Type == "sub")?.Value;
             var createdBy = Guid.TryParse(userIdClaim, out var uid) ? uid : Guid.Empty;
 
+            var access = (req.Access ?? "free").Trim().ToLowerInvariant();
+            if (access != "ppv" && access != "subscriber") access = "free";
+            var required = access switch
+            {
+                "subscriber" => "premium",
+                "ppv" => "ppv",
+                _ => "basic"
+            };
+            decimal? price = access == "ppv"
+                ? (req.PriceUSD is > 0 ? req.PriceUSD : 5.99m)
+                : null;
+
             var stream = new VssStream
             {
                 Title = req.Title,
@@ -51,9 +63,9 @@ namespace VSSAuthPrototype.Controllers
                 HomeTeamShort = req.SchoolA.Length >= 3 ? req.SchoolA[..3].ToUpper() : req.SchoolA.ToUpper(),
                 AwayTeamName = req.SchoolB,
                 AwayTeamShort = req.SchoolB.Length >= 3 ? req.SchoolB[..3].ToUpper() : req.SchoolB.ToUpper(),
-                Access = req.Access,
-                PriceUSD = req.PriceUSD,
-                RequiredSubscription = req.RequiredSubscription,
+                Access = access,
+                PriceUSD = price,
+                RequiredSubscription = required,
                 ThumbnailUrl = req.ThumbnailUrl,
                 DacastIframeSrc = req.DacastIframeSrc,
                 DacastStreamId = req.DacastStreamId,
